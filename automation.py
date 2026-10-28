@@ -78,8 +78,9 @@ class Controller:
         for _ in range(30):
             self.key('z')
             self.sleep(.03)
-        self.sleep(.05)
+        self.sleep(.1)
         self.key('c')
+        self.sleep(.5)
         return self.wait(lambda o: o.state == UIState.CONSTELLATION and len(o.friends) > 0,
                          'first constellation page with friends')
 

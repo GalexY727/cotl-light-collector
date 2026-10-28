@@ -174,7 +174,11 @@ def page_signature(gray):
 def same_page(a, b):
     if not a or not b or len(a) != len(b):
         return False
-    return (int(a, 16) ^ int(b, 16)).bit_count() / (len(a)*4) < .025
+    ia, ib = int(a, 16), int(b, 16)
+    if len(a) == 576:
+        union = (ia | ib).bit_count()
+        return union > 0 and ((ia & ib).bit_count() / union) >= .50
+    return (ia ^ ib).bit_count() / (len(a)*4) < .025
 
 
 def observe(frame):

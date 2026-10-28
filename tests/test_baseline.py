@@ -412,10 +412,14 @@ class ConstellationTests(unittest.TestCase):
             cap.set(cv2.CAP_PROP_POS_MSEC, 7200)
             _, f72 = cap.read()
 
+            cap.set(cv2.CAP_PROP_POS_MSEC, 4000)
+            _, f40 = cap.read()
+            o40 = observe(f40)
             o50 = observe(f50)
             o52 = observe(f52)
             o72 = observe(f72)
 
+            self.assertTrue(same_page(o40.page, o50.page))
             self.assertTrue(same_page(o50.page, o52.page))
             self.assertFalse(same_page(o50.page, o72.page))
         finally:
