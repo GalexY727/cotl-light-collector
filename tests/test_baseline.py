@@ -371,5 +371,130 @@ class SafetyTests(unittest.TestCase):
             self.assertFalse(guard.held)
 
 
+
+
+class ConstellationTests(unittest.TestCase):
+    def test_constellation_friends_and_actions_from_video(self):
+        cap = cv2.VideoCapture(str(ROOT / 'media/new/2026-10-27 23-37-56.mp4'))
+        self.assertTrue(cap.isOpened())
+        try:
+            cap.set(cv2.CAP_PROP_POS_MSEC, 5000)
+            ok, frame = cap.read()
+            self.assertTrue(ok)
+            o = observe(frame)
+            self.assertEqual(o.state, UIState.CONSTELLATION)
+            self.assertEqual(len(o.friends), 17)
+            self.assertEqual(sum(f.needs_light for f in o.friends), 7)
+            self.assertEqual(sum(f.needs_collect for f in o.friends), 4)
+
+            queue = plan_page(o)
+            self.assertEqual(len(queue), 11)
+            for f in o.friends:
+                kinds = [a.kind for a in queue if a.slot == f.slot]
+                if f.needs_collect and f.needs_light:
+                    self.assertEqual(kinds, ['collect', 'light'])
+
+            o_720 = observe(cv2.resize(frame, (1280, 720)))
+            self.assertEqual(o_720.state, UIState.CONSTELLATION)
+            self.assertTrue(same_page(o.page, o_720.page))
+            self.assertTrue(all(0 <= f.center[0] < 1280 and 0 <= f.center[1] < 720 for f in o_720.friends))
+        finally:
+            cap.release()
+
+    def test_constellation_signatures_same_and_distinct_pages(self):
+        cap = cv2.VideoCapture(str(ROOT / 'media/new/2026-10-27 23-37-56.mp4'))
+        self.assertTrue(cap.isOpened())
+        try:
+            cap.set(cv2.CAP_PROP_POS_MSEC, 5000)
+            _, f50 = cap.read()
+            cap.set(cv2.CAP_PROP_POS_MSEC, 5200)
+            _, f52 = cap.read()
+            cap.set(cv2.CAP_PROP_POS_MSEC, 7200)
+            _, f72 = cap.read()
+
+            o50 = observe(f50)
+            o52 = observe(f52)
+            o72 = observe(f72)
+
+            self.assertTrue(same_page(o50.page, o52.page))
+            self.assertFalse(same_page(o50.page, o72.page))
+        finally:
+            cap.release()
+
+    def test_controller_constellation_processing(self):
+        events = []
+        now = [0.0]
+        state = [UIState.CONSTELLATION]
+        light = [True]
+        collect = [True]
+
+        def read():
+            friends = (Friend(500, 400, (500, 400), light[0], collect[0], .95),)
+            return Observation(state[0], friends if state[0] == UIState.CONSTELLATION else (), PAGE)
+
+        def key(k):
+            events.append(k)
+            if k == 'f':
+                state[0] = UIState.FRIEND
+                light[0] = False
+            elif k == 'esc':
+                state[0] = UIState.CONSTELLATION
+
+        def click(*point):
+            events.append(('collect', point))
+            collect[0] = False
+
+        def open_friend(*point):
+            events.append(('open', point))
+            state[0] = UIState.LIGHT_READY
+
+        def sleep(d):
+            now[0] += d
+
+        c = Controller(lambda: None, key, click, open_friend, sleep=sleep,
+                       clock=lambda: now[0], checks=3, mode='constellation')
+
+        obs = read()
+        with patch('automation.observe', side_effect=lambda _: read()):
+            c.process_page(obs)
+        self.assertEqual(events, [('collect', (500, 400)), ('open', (500, 400)), 'f', 'esc'])
+        self.assertEqual((c.lit, c.collected), (1, 1))
+        self.assertEqual(len(c.queue), 0)
+
+    def test_controller_mode_handling(self):
+        events = []
+        def key(k):
+            events.append(k)
+
+        # mode='constellation' switches LIST to CONSTELLATION
+        c1 = Controller(lambda: None, key, lambda *p: None, lambda *p: None, mode='constellation')
+        c1.wait = Mock(side_effect=[
+            Observation(UIState.LIST, (), PAGE),
+            Observation(UIState.CONSTELLATION, (), PAGE)
+        ])
+        res1 = c1.list_ui()
+        self.assertEqual(res1.state, UIState.CONSTELLATION)
+        self.assertIn('g', events)
+
+        # mode='list' switches CONSTELLATION to LIST
+        events.clear()
+        c2 = Controller(lambda: None, key, lambda *p: None, lambda *p: None, mode='list')
+        c2.wait = Mock(side_effect=[
+            Observation(UIState.CONSTELLATION, (), PAGE),
+            Observation(UIState.LIST, (), PAGE)
+        ])
+        res2 = c2.list_ui()
+        self.assertEqual(res2.state, UIState.LIST)
+        self.assertIn('g', events)
+
+        # mode='auto' leaves existing CONSTELLATION
+        events.clear()
+        c3 = Controller(lambda: None, key, lambda *p: None, lambda *p: None, mode='auto')
+        c3.wait = Mock(return_value=Observation(UIState.CONSTELLATION, (), PAGE))
+        res3 = c3.list_ui()
+        self.assertEqual(res3.state, UIState.CONSTELLATION)
+        self.assertNotIn('g', events)
+
+
 if __name__ == '__main__':
     unittest.main()

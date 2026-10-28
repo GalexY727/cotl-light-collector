@@ -17,11 +17,12 @@ python -m venv .venv
 ## Run
 
 Open the game on the primary monitor in full-screen **16:9**, without borders or
-letterboxing. Start from the friend constellation or list view; the script
-switches to list view for scanning. There are three seconds to focus the game.
+letterboxing. Start from friend constellation or list view; the script supports
+both Constellations view and List view modes (`auto` by default).
 
 ```powershell
 .venv\Scripts\python main.py
+.venv\Scripts\python main.py --mode constellation
 .venv\Scripts\python main.py --scan-only
 .venv\Scripts\python main.py --scan-only --report cache/my-scan.json
 ```
@@ -37,6 +38,7 @@ and resuming rescans safely and does not duplicate pages in the report.
 - **Alt-tab**, **-**, keypad minus, or **Backspace** pauses and releases held keys.
 - Focus the game and press **=** to resume with a fresh scan.
 - **Ctrl+C** exits and releases held keys.
+- `--mode {auto,constellation,list}` (or `--view`) selects view mode (default: `auto`).
 - `--game-title TEXT` selects a unique game window title (default: `Sky`).
 - `--debug` saves page screenshots and JSON queues in `cache/debug`;
   `--debug-dir PATH` changes that location.
