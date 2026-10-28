@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 
 import cv2
 import numpy as np
-from detector import Friend, Observation, UIState, observe, same_page
+from detector import Friend, Observation, UIState, observe, same_page, constellation_page_signature
 from automation import Controller, AutomationError, plan_page
 from safety import WindowsSafety, AutomationPaused
 
@@ -494,6 +494,53 @@ class ConstellationTests(unittest.TestCase):
         res3 = c3.list_ui()
         self.assertEqual(res3.state, UIState.CONSTELLATION)
         self.assertNotIn('g', events)
+
+    def test_wait_accepts_empty_constellation_page(self):
+        c = Controller(lambda: None, lambda *a: None, lambda *a: None, lambda *a: None, mode='constellation')
+        empty_page = Observation(UIState.CONSTELLATION, (), '')
+        c.read = Mock(return_value=empty_page)
+        res = c.wait(lambda o: o.state == UIState.CONSTELLATION, 'constellation page 0')
+        self.assertEqual(res.state, UIState.CONSTELLATION)
+        self.assertEqual(res.friends, ())
+        self.assertEqual(c.read.call_count, 2)
+
+    def test_constellation_indexing_30z_1c(self):
+        events = []
+        c = Controller(lambda: None, lambda k: events.append(k), lambda *a: None, lambda *a: None,
+                       sleep=lambda d: None, mode='constellation')
+        friend = Friend(500, 400, (500, 400), True, False, 0.9)
+        page1 = Observation(UIState.CONSTELLATION, (friend,), constellation_page_signature((friend,)))
+        c.wait = Mock(return_value=page1)
+        res = c.index_constellation()
+        self.assertEqual(res, page1)
+        self.assertEqual(events.count('z'), 30)
+        self.assertEqual(events.count('c'), 1)
+        self.assertEqual(events[-1], 'c')
+        self.assertEqual(events[:30], ['z'] * 30)
+
+    def test_list_ui_with_index_calls_index_constellation(self):
+        c = Controller(lambda: None, lambda *a: None, lambda *a: None, lambda *a: None, mode='constellation')
+        c.wait = Mock(return_value=Observation(UIState.CONSTELLATION, (), ''))
+        indexed_page = Observation(UIState.CONSTELLATION, (Friend(500, 400, (500, 400), False, False, 1.0),), 'abc')
+        c.index_constellation = Mock(return_value=indexed_page)
+        res = c.list_ui(index=True)
+        self.assertEqual(res, indexed_page)
+        c.index_constellation.assert_called_once()
+
+    def test_constellation_wraparound_with_empty_page0(self):
+        events = []
+        c = Controller(lambda: None, lambda k: events.append(k), lambda *a: None, lambda *a: None,
+                       sleep=lambda d: None, mode='constellation')
+        friend = Friend(500, 400, (500, 400), False, False, 1.0)
+        page1 = Observation(UIState.CONSTELLATION, (friend,), constellation_page_signature((friend,)))
+        page0 = Observation(UIState.CONSTELLATION, (), '')
+
+        c.list_ui = Mock(return_value=page1)
+        c.process_page = Mock(side_effect=lambda o: o)
+        c.wait = Mock(side_effect=[page0, page1])
+        lit, collected = c.run()
+        self.assertEqual((lit, collected), (0, 0))
+        self.assertEqual(events, ['c', 'c'])
 
 
 if __name__ == '__main__':

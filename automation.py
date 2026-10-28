@@ -57,23 +57,35 @@ class Controller:
         for _ in range(self.checks):
             current = self.read()
             if predicate(current):
-                if previous is not None and previous.state == current.state and (
-                        current.state not in (UIState.LIST, UIState.CONSTELLATION) or (
-                            same_page(previous.page, current.page) and (
-                                [(f.slot, f.needs_light, f.needs_collect) for f in previous.friends] ==
-                                [(f.slot, f.needs_light, f.needs_collect) for f in current.friends] or (
-                                    len(previous.friends) == len(current.friends) and
-                                    all((pf := self.friend_on(previous, previous.page, f.slot)) is not None and
-                                        pf.needs_light == f.needs_light and pf.needs_collect == f.needs_collect
-                                        for f in current.friends))))):
-                    return current
+                if previous is not None and previous.state == current.state:
+                    if current.state not in (UIState.LIST, UIState.CONSTELLATION):
+                        return current
+                    if not current.friends and not previous.friends:
+                        return current
+                    if current.page and previous.page and same_page(previous.page, current.page):
+                        if ([(f.slot, f.needs_light, f.needs_collect) for f in previous.friends] ==
+                            [(f.slot, f.needs_light, f.needs_collect) for f in current.friends] or (
+                                len(previous.friends) == len(current.friends) and
+                                all((pf := self.friend_on(previous, previous.page, f.slot)) is not None and
+                                    pf.needs_light == f.needs_light and pf.needs_collect == f.needs_collect
+                                    for f in current.friends))):
+                            return current
                 previous = current
             else:
                 previous = None
             self.sleep(.2)
         raise AutomationError(f'Timed out waiting for {reason}; last UI: {self.state.value}')
 
-    def list_ui(self):
+    def index_constellation(self):
+        for _ in range(30):
+            self.key('z')
+            self.sleep(.03)
+        self.sleep(.05)
+        self.key('c')
+        return self.wait(lambda o: o.state == UIState.CONSTELLATION and len(o.friends) > 0,
+                         'first constellation page with friends')
+
+    def list_ui(self, *, index=False):
         current = self.wait(lambda o: o.state != UIState.UNKNOWN, 'recognized UI')
         if current.state in (UIState.FRIEND, UIState.LIGHT_READY):
             self.key('esc')
@@ -95,6 +107,8 @@ class Controller:
             current = self.wait(lambda o: o.state == UIState.CONSTELLATION, 'constellation view')
         if current.state not in (UIState.LIST, UIState.CONSTELLATION):
             raise AutomationError('Cannot enter calibrated friend view')
+        if index and current.state == UIState.CONSTELLATION:
+            current = self.index_constellation()
         return current
 
     @staticmethod
@@ -195,7 +209,7 @@ class Controller:
         raise AutomationError('Friend panel was not confirmed before timer action')
 
     def run(self, max_pages=32, *, scan_only=False):
-        current = self.list_ui()
+        current = self.list_ui(index=True)
         page_state = current.state
         seen = []
         for _ in range(max_pages):
@@ -216,4 +230,8 @@ class Controller:
             if current.state == UIState.ADD_FRIENDS:
                 self.key('c')
                 current = self.wait(lambda o: o.state == page_state, f'{page_state.value} after Add Friends')
+            if page_state == UIState.CONSTELLATION and not current.friends:
+                self.key('c')
+                current = self.wait(lambda o: o.state == page_state and len(o.friends) > 0,
+                                    f'{page_state.value} page 1 after wraparound')
         raise AutomationError('Page limit reached before a verified wraparound')
