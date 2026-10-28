@@ -126,8 +126,7 @@ class WindowsSafety:
         if self.ahk is None:
             from ahk import AHK
             self.ahk = AHK()
-        for _ in range(2):
-            self.action(lambda: self.ahk.click(x, y, coord_mode='Screen'), generation=generation)
+        self.action(lambda: self.ahk.click(x, y, coord_mode='Screen'), generation=generation)
 
     def close(self):
         self.stopped.set()

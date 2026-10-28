@@ -167,6 +167,33 @@ class ControllerTests(unittest.TestCase):
             c.process_page(read())
         self.assertEqual(self.events, [])
 
+    def test_failed_friend_open_retries_and_succeeds(self):
+        c, read = self.setup_controller(collect=False)
+        calls = [0]
+
+        def flaky_open(*point):
+            self.events.append(('open', point))
+            calls[0] += 1
+            if calls[0] == 1:
+                self.state = UIState.LIST
+            else:
+                self.state = UIState.LIGHT_READY
+
+        c.open_friend = flaky_open
+        with patch('automation.observe', side_effect=lambda _: read()):
+            c.process_page(read())
+        self.assertEqual(self.events, [('open', (574, 384)), ('open', (574, 384)), 'f', 'esc'])
+        self.assertEqual(c.lit, 1)
+        self.assertEqual(len(c.queue), 0)
+
+    def test_race_panel_breaks_early_on_confirmed_list_post_open(self):
+        c, read = self.setup_controller(collect=False)
+        self.state = UIState.LIST
+        with patch('automation.observe', side_effect=lambda _: read()):
+            with self.assertRaises(AutomationError):
+                c.race_panel(.9)
+        self.assertLessEqual(self.now, 1.1)
+
     def test_planning_budget_stops_before_inputs(self):
         c, read = self.setup_controller()
         c.last_analysis_seconds = 1.01

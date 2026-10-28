@@ -124,15 +124,30 @@ class Controller:
                 self.collected += 1
                 self.queue.popleft()
                 continue
-            self.open_friend(*friend.center)
-            self.race_panel(.9)
-            self.key('f')
-            self.race_panel(.2, after_light=True)
-            self.key('esc')
-            current = self.wait(
-                lambda o: (f := self.friend_on(o, page, friend.slot)) is not None and
-                not f.needs_light, 'friend to be lit on original list page')
-            self.lit += 1
+            opened = False
+            for attempt in range(3):
+                self.open_friend(*friend.center)
+                try:
+                    self.race_panel(.9)
+                    opened = True
+                    break
+                except AutomationError:
+                    current = self.list_ui()
+                    friend = self.friend_on(current, page, action.slot)
+                    if friend is None:
+                        raise AutomationError(f'Queued friend disappeared: {action.slot}')
+                    if not friend.needs_light:
+                        break
+            if not opened and friend.needs_light:
+                raise AutomationError('Friend panel was not confirmed before timer action')
+            if friend.needs_light:
+                self.key('f')
+                self.race_panel(.2, after_light=True)
+                self.key('esc')
+                current = self.wait(
+                    lambda o: (f := self.friend_on(o, page, friend.slot)) is not None and
+                    not f.needs_light, 'friend to be lit on original list page')
+                self.lit += 1
             self.queue.popleft()
         remaining = [f for f in current.friends if f.needs_collect or f.needs_light]
         if remaining:
@@ -153,8 +168,11 @@ class Controller:
             current = self.read()
             if current.state == early_state and previous == early_state:
                 return
-            if self.clock() >= deadline and current.state in (UIState.FRIEND, UIState.LIGHT_READY):
-                return
+            if self.clock() >= deadline:
+                if current.state in (UIState.FRIEND, UIState.LIGHT_READY):
+                    return
+                if not after_light and current.state == UIState.LIST and previous == UIState.LIST:
+                    break
             previous = current.state
             self.sleep(.05)
         raise AutomationError('Friend panel was not confirmed before timer action')

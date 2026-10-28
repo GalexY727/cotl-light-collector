@@ -88,7 +88,7 @@ def capture_and_cache_screen(image=None):
     if image is None:
         if _capture is None:
             import mss
-            _capture = mss.mss()
+            _capture = mss.MSS()
         # Primary monitor, in physical pixels (MSS initializes DPI awareness).
         monitor = next(m for m in _capture.monitors[1:]
                        if m['left'] == 0 and m['top'] == 0)
