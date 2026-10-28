@@ -58,9 +58,7 @@ class Controller:
             current = self.read()
             if predicate(current):
                 if previous is not None and previous.state == current.state:
-                    if current.state not in (UIState.LIST, UIState.CONSTELLATION):
-                        return current
-                    if not current.friends and not previous.friends:
+                    if current.state != UIState.LIST:
                         return current
                     if current.page and previous.page and same_page(previous.page, current.page):
                         if ([(f.slot, f.needs_light, f.needs_collect) for f in previous.friends] ==
@@ -87,6 +85,8 @@ class Controller:
 
     def list_ui(self, *, index=False):
         current = self.wait(lambda o: o.state != UIState.UNKNOWN, 'recognized UI')
+        if index and current.state == UIState.CONSTELLATION and self.mode in ('auto', 'constellation'):
+            return self.index_constellation()
         if current.state in (UIState.FRIEND, UIState.LIGHT_READY):
             self.key('esc')
             current = self.wait(lambda o: o.state in (UIState.LIST, UIState.CONSTELLATION),

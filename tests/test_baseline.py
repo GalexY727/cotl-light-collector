@@ -504,6 +504,27 @@ class ConstellationTests(unittest.TestCase):
         self.assertEqual(res.friends, ())
         self.assertEqual(c.read.call_count, 2)
 
+    def test_wait_accepts_constellation_with_changing_satellites(self):
+        c = Controller(lambda: None, lambda *a: None, lambda *a: None, lambda *a: None, mode='constellation')
+        f1 = Friend(500, 400, (500, 400), False, False, 1.0)
+        f2 = Friend(500, 400, (500, 400), False, True, 1.0)
+        obs1 = Observation(UIState.CONSTELLATION, (f1,), 'abc')
+        obs2 = Observation(UIState.CONSTELLATION, (f2,), 'abc')
+        c.read = Mock(side_effect=[obs1, obs2])
+        res = c.wait(lambda o: o.state != UIState.UNKNOWN, 'recognized UI')
+        self.assertEqual(res.state, UIState.CONSTELLATION)
+        self.assertEqual(c.read.call_count, 2)
+
+    def test_list_ui_immediately_indexes_recognized_constellation(self):
+        c = Controller(lambda: None, lambda *a: None, lambda *a: None, lambda *a: None, mode='constellation')
+        c.wait = Mock(return_value=Observation(UIState.CONSTELLATION, (), ''))
+        page1 = Observation(UIState.CONSTELLATION, (Friend(500, 400, (500, 400), False, False, 1.0),), 'xyz')
+        c.index_constellation = Mock(return_value=page1)
+        res = c.list_ui(index=True)
+        self.assertEqual(res, page1)
+        c.wait.assert_called_once_with(mock_matcher := c.wait.call_args[0][0], 'recognized UI')
+        c.index_constellation.assert_called_once()
+
     def test_constellation_indexing_30z_1c(self):
         events = []
         c = Controller(lambda: None, lambda k: events.append(k), lambda *a: None, lambda *a: None,
