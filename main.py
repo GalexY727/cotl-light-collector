@@ -435,7 +435,10 @@ def main():
     parser.add_argument('--game-title', default='Sky', help='Unique game window title substring')
     parser.add_argument('--scan-only', action='store_true', help='Navigate pages and report actions without interacting with friends')
     parser.add_argument('--report', type=Path, default=CACHE_DIR / 'scan-report.json', help='Scan-only JSON report path')
+    parser.add_argument('--mode', '--view', choices=['auto', 'constellation', 'constellations', 'list'],
+                        default='auto', help='Friend UI view mode: auto, constellation, or list (default: auto)')
     args = parser.parse_args()
+    mode = 'constellation' if args.mode == 'constellations' else args.mode
     DEBUG, DEBUG_DIR = args.debug, args.debug_dir
     from automation import Controller
     from safety import WindowsSafety, AutomationPaused
@@ -510,7 +513,7 @@ def main():
                                     guarded_key,
                                     lambda x, y: guarded_action(mouse().click, x, y),
                                     guarded_open_friend, guard=guard,
-                                    on_plan=save_plan)
+                                    on_plan=save_plan, mode=mode)
             try:
                 report_status = 'running'
                 write_report()

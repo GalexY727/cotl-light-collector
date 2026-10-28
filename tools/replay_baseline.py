@@ -22,7 +22,7 @@ def run(output, video_step=.5):
         for _ in range(3):
             start = time.perf_counter()
             observation = observe(frame)
-            queue = plan_page(observation) if observation.state == UIState.LIST else []
+            queue = plan_page(observation) if observation.state in (UIState.LIST, UIState.CONSTELLATION) else []
             timings.append(time.perf_counter()-start)
         errors = []
         if path.name in labels:
@@ -57,7 +57,7 @@ def run(output, video_step=.5):
             raise RuntimeError(f'Cannot read video at {seconds}s')
         start = time.perf_counter()
         observation = observe(frame)
-        queue = plan_page(observation) if observation.state == UIState.LIST else []
+        queue = plan_page(observation) if observation.state in (UIState.LIST, UIState.CONSTELLATION) else []
         samples.append({'seconds':seconds, 'state':observation.state.value,
                         'friends':len(observation.friends), 'actions':len(queue),
                         'planning_seconds':time.perf_counter()-start})

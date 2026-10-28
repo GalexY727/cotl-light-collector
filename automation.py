@@ -17,8 +17,8 @@ class Action:
 
 def plan_page(observation):
     """One snapshot -> a complete ordered queue; collect before lighting BOTH."""
-    if observation.state != UIState.LIST:
-        raise AutomationError('Cannot plan actions outside a verified list page')
+    if observation.state not in (UIState.LIST, UIState.CONSTELLATION):
+        raise AutomationError('Cannot plan actions outside a verified friend page')
     return deque(Action(kind, friend.slot) for friend in observation.friends
                  for kind, needed in [('collect', friend.needs_collect), ('light', friend.needs_light)]
                  if needed)
@@ -26,13 +26,15 @@ def plan_page(observation):
 
 class Controller:
     def __init__(self, capture, key, click, open_friend, *, sleep=time.sleep,
-                 checks=30, guard=lambda: None, clock=time.monotonic, on_plan=lambda *args: None):
+                 checks=30, guard=lambda: None, clock=time.monotonic, on_plan=lambda *args: None,
+                 mode='auto'):
         self.capture, self.key, self.click = capture, key, click
         self.open_friend, self.sleep = open_friend, sleep
         self.checks = checks
         self.guard, self.clock = guard, clock
         self.queue = deque()
         self.on_plan = on_plan
+        self.mode = mode
         self.state = UIState.UNKNOWN
         self.lit = self.collected = 0
         self.history = []
@@ -56,10 +58,14 @@ class Controller:
             current = self.read()
             if predicate(current):
                 if previous is not None and previous.state == current.state and (
-                        current.state != UIState.LIST or (
-                            same_page(previous.page, current.page) and
-                            [(f.slot, f.needs_light, f.needs_collect) for f in previous.friends] ==
-                            [(f.slot, f.needs_light, f.needs_collect) for f in current.friends])):
+                        current.state not in (UIState.LIST, UIState.CONSTELLATION) or (
+                            same_page(previous.page, current.page) and (
+                                [(f.slot, f.needs_light, f.needs_collect) for f in previous.friends] ==
+                                [(f.slot, f.needs_light, f.needs_collect) for f in current.friends] or (
+                                    len(previous.friends) == len(current.friends) and
+                                    all((pf := self.friend_on(previous, previous.page, f.slot)) is not None and
+                                        pf.needs_light == f.needs_light and pf.needs_collect == f.needs_collect
+                                        for f in current.friends))))):
                     return current
                 previous = current
             else:
@@ -81,18 +87,28 @@ class Controller:
             self.key('c')
             current = self.wait(lambda o: o.state in (UIState.LIST, UIState.CONSTELLATION),
                                 'friends page')
-        if current.state == UIState.CONSTELLATION:
+        if self.mode == 'list' and current.state == UIState.CONSTELLATION:
             self.key('g')
             current = self.wait(lambda o: o.state == UIState.LIST, 'list view')
-        if current.state != UIState.LIST:
-            raise AutomationError('Cannot enter calibrated list view')
+        elif self.mode == 'constellation' and current.state == UIState.LIST:
+            self.key('g')
+            current = self.wait(lambda o: o.state == UIState.CONSTELLATION, 'constellation view')
+        if current.state not in (UIState.LIST, UIState.CONSTELLATION):
+            raise AutomationError('Cannot enter calibrated friend view')
         return current
 
     @staticmethod
     def friend_on(observation, page, slot):
-        if observation.state != UIState.LIST or not same_page(observation.page, page):
+        if observation.state not in (UIState.LIST, UIState.CONSTELLATION) or not same_page(observation.page, page):
             return None
-        return next((f for f in observation.friends if f.slot == slot), None)
+        exact = next((f for f in observation.friends if f.slot == slot), None)
+        if exact is not None:
+            return exact
+        candidates = [f for f in observation.friends
+                      if ((f.column - slot[0]) ** 2 + (f.row - slot[1]) ** 2) < 20 ** 2]
+        if candidates:
+            return min(candidates, key=lambda f: (f.column - slot[0]) ** 2 + (f.row - slot[1]) ** 2)
+        return None
 
     def prepare_page(self, current):
         started = self.clock()
@@ -105,10 +121,11 @@ class Controller:
 
     def process_page(self, current):
         page = current.page
+        page_state = current.state
         self.prepare_page(current)
         while self.queue:
-            current = self.wait(lambda o: o.state == UIState.LIST and same_page(o.page, page),
-                                'original list page')
+            current = self.wait(lambda o: o.state == page_state and same_page(o.page, page),
+                                f'original {page_state.value} page')
             action = self.queue[0]
             friend = self.friend_on(current, page, action.slot)
             if friend is None:
@@ -146,7 +163,7 @@ class Controller:
                 self.key('esc')
                 current = self.wait(
                     lambda o: (f := self.friend_on(o, page, friend.slot)) is not None and
-                    not f.needs_light, 'friend to be lit on original list page')
+                    not f.needs_light, f'friend to be lit on original {page_state.value} page')
                 self.lit += 1
             self.queue.popleft()
         remaining = [f for f in current.friends if f.needs_collect or f.needs_light]
@@ -171,7 +188,7 @@ class Controller:
             if self.clock() >= deadline:
                 if current.state in (UIState.FRIEND, UIState.LIGHT_READY):
                     return
-                if not after_light and current.state == UIState.LIST and previous == UIState.LIST:
+                if not after_light and current.state in (UIState.LIST, UIState.CONSTELLATION) and previous in (UIState.LIST, UIState.CONSTELLATION):
                     break
             previous = current.state
             self.sleep(.05)
@@ -179,12 +196,13 @@ class Controller:
 
     def run(self, max_pages=32, *, scan_only=False):
         current = self.list_ui()
+        page_state = current.state
         seen = []
         for _ in range(max_pages):
             if any(same_page(current.page, p) for p in seen):
                 return self.lit, self.collected
             seen.append(current.page)
-            print(f'{"Scanning" if scan_only else "Processing"} list page {len(seen)}: '
+            print(f'{"Scanning" if scan_only else "Processing"} {page_state.value} page {len(seen)}: '
                   f'{len(current.friends)} friends')
             if scan_only:
                 self.prepare_page(current)
@@ -192,10 +210,10 @@ class Controller:
                 current = self.process_page(current)
             old_page = current.page
             self.key('c')
-            current = self.wait(lambda o: o.state in (UIState.LIST, UIState.ADD_FRIENDS) and
-                                (o.state != UIState.LIST or not same_page(o.page, old_page)),
-                                'next list page')
+            current = self.wait(lambda o: o.state in (page_state, UIState.ADD_FRIENDS) and
+                                (o.state != page_state or not same_page(o.page, old_page)),
+                                f'next {page_state.value} page')
             if current.state == UIState.ADD_FRIENDS:
                 self.key('c')
-                current = self.wait(lambda o: o.state == UIState.LIST, 'list after Add Friends')
+                current = self.wait(lambda o: o.state == page_state, f'{page_state.value} after Add Friends')
         raise AutomationError('Page limit reached before a verified wraparound')
