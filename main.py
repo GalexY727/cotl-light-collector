@@ -287,6 +287,7 @@ def doubleClick(x, y):
         from ahk import AHK
         ahk = AHK()
     ahk.click(x, y, coord_mode='Screen')
+    time.sleep(.05)
     ahk.click(x, y, coord_mode='Screen')
 
 
