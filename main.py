@@ -433,6 +433,7 @@ def main():
     parser.add_argument('--debug', action='store_true', help='Save page screenshots and JSON action queues')
     parser.add_argument('--debug-dir', type=Path, default=DEBUG_DIR)
     parser.add_argument('--game-title', default='Sky', help='Unique game window title substring')
+    parser.add_argument('--game-process', default='Sky.exe', help='Expected game process executable name (default: Sky.exe)')
     parser.add_argument('--scan-only', action='store_true', help='Navigate pages and report actions without interacting with friends')
     parser.add_argument('--report', type=Path, default=CACHE_DIR / 'scan-report.json', help='Scan-only JSON report path')
     parser.add_argument('--mode', '--view', choices=['auto', 'constellation', 'constellations', 'list'],
@@ -443,7 +444,8 @@ def main():
     from automation import Controller
     from safety import WindowsSafety, AutomationPaused
     from detector import same_page
-    safety = WindowsSafety(args.game_title)
+    process_name = None if args.game_process.casefold() in ('', 'none') else args.game_process
+    safety = WindowsSafety(args.game_title, process_name=process_name)
     print('Focus the game. - or Backspace pauses; = resumes with a fresh scan. Ctrl+C exits.')
     start_time = time.monotonic()
     time.sleep(3)
