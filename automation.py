@@ -139,8 +139,7 @@ class Controller:
         page_state = current.state
         self.prepare_page(current)
         while self.queue:
-            current = self.wait(lambda o: o.state == page_state and same_page(o.page, page),
-                                f'original {page_state.value} page')
+            self.guard()
             action = self.queue[0]
             friend = self.friend_on(current, page, action.slot)
             if friend is None:
@@ -150,11 +149,11 @@ class Controller:
                 continue
             if action.kind == 'collect':
                 self.click(*friend.center)
-                current = self.wait(
-                    lambda o: (f := self.friend_on(o, page, friend.slot)) is not None and
-                    not f.needs_collect, 'collection satellites to disappear')
                 self.collected += 1
                 self.queue.popleft()
+                double_click = bool(self.queue and self.queue[0].kind == 'light'
+                                    and self.queue[0].slot == action.slot)
+                self.sleep(.05 if double_click else .1)
                 continue
             opened = False
             for attempt in range(3):
@@ -176,14 +175,13 @@ class Controller:
                 self.key('f')
                 self.race_panel(.2, after_light=True)
                 self.key('esc')
-                current = self.wait(
-                    lambda o: (f := self.friend_on(o, page, friend.slot)) is not None and
-                    not f.needs_light, f'friend to be lit on original {page_state.value} page')
+                self.sleep(.1)
+                current = self.read()
+                if current.state != page_state or not same_page(current.page, page):
+                    current = self.wait(lambda o: o.state == page_state and same_page(o.page, page),
+                                        f'original {page_state.value} page')
                 self.lit += 1
             self.queue.popleft()
-        remaining = [f for f in current.friends if f.needs_collect or f.needs_light]
-        # if remaining:
-        #     raise AutomationError('Page still has pending work after draining its queue')
         return current
 
     def race_panel(self, delay, after_light=False):

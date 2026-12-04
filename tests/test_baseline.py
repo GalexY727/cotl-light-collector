@@ -151,14 +151,47 @@ class ControllerTests(unittest.TestCase):
         self.assertEqual((c.lit, c.collected), (1,1))
         self.assertEqual(len(c.queue), 0)
 
-    def test_failed_collection_never_dequeues_or_counts(self):
-        c, read = self.setup_controller(broken=True)
+    def test_failed_menu_exit_never_dequeues_or_counts_light(self):
+        c, read = self.setup_controller(collect=False, broken=True)
         with patch('automation.observe', side_effect=lambda _:read()):
             with self.assertRaises(AutomationError):
                 c.process_page(read())
         self.assertEqual((c.lit, c.collected), (0,0))
-        self.assertEqual(len(c.queue), 2)
-        self.assertEqual(len(self.events), 1)
+        self.assertEqual(len(c.queue), 1)
+        self.assertEqual(self.events, [('open', (574, 384)), 'f', 'esc'])
+
+    def test_collect_sleep_double_click_and_menu_exit_timings(self):
+        # Single collect sleeps 0.1s; collect+light same friend sleeps 0.05s between clicks; esc sleeps 0.3s.
+        sleeps = []
+        state = [UIState.LIST]
+
+        def read():
+            friends = (
+                Friend(0, 0, (574, 384), True, True, .99),
+                Friend(1, 0, (925, 384), False, True, .99),
+            )
+            return Observation(state[0], friends if state[0] == UIState.LIST else (), PAGE)
+
+        def key(k):
+            if k == 'f':
+                state[0] = UIState.FRIEND
+            elif k == 'esc':
+                state[0] = UIState.LIST
+
+        def open_friend(*point):
+            state[0] = UIState.LIGHT_READY
+
+        def sleep(duration):
+            sleeps.append(duration)
+
+        c = Controller(lambda: None, key, lambda *p: None, open_friend,
+                       sleep=sleep, clock=lambda: sum(sleeps), checks=3)
+        with patch('automation.observe', side_effect=lambda _: read()):
+            c.process_page(read())
+        self.assertEqual((c.lit, c.collected), (1, 2))
+        self.assertEqual(sleeps[0], 0.05)  # collect -> open_friend on same friend (double click)
+        self.assertIn(0.3, sleeps)          # after esc leaving lighting friend menu
+        self.assertEqual(sleeps[-1], 0.1)   # collect-only friend sleeps 0.1s
 
     def test_pause_cancels_before_any_input(self):
         c, read = self.setup_controller()

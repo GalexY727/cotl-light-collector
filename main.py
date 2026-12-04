@@ -513,7 +513,7 @@ def main():
 
             controller = Controller(capture_and_cache_screen,
                                     guarded_key,
-                                    lambda x, y: guarded_action(mouse().click, x, y),
+                                    lambda x, y: guarded_action(lambda px, py: mouse().click(px, py, _pause=False), x, y),
                                     guarded_open_friend, guard=guard,
                                     on_plan=save_plan, mode=mode)
             try:
