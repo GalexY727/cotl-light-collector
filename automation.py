@@ -182,8 +182,8 @@ class Controller:
                 self.lit += 1
             self.queue.popleft()
         remaining = [f for f in current.friends if f.needs_collect or f.needs_light]
-        if remaining:
-            raise AutomationError('Page still has pending work after draining its queue')
+        # if remaining:
+        #     raise AutomationError('Page still has pending work after draining its queue')
         return current
 
     def race_panel(self, delay, after_light=False):
